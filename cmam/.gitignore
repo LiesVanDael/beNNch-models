@@ -1,0 +1,9 @@
+*.pyc
+*.swp
+
+.cache/*
+tests/.cache/*
+tests/.pytest_cache/*
+
+figures/*/.snakemake/*
+figures/*/tex/*

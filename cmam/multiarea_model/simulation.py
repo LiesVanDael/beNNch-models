@@ -337,50 +337,37 @@ class Simulation:
         print("Created cortico-cortical connections in {0:.2f} seconds.".format(
             self.time_network_global))
 
-        # Stimulates all clusters of an area
-        self.create_stimulation()
-        t4 = time.time()
-        self.time_create_stimulation = t4 - t3
-        print("Created stimulations in {0:.2f} seconds.".format(
-            self.time_create_stimulation))
-
         # Stimulates only one cluster of an area
         self.create_cluster_stimulation()
-        t5 = time.time()
-        self.time_create_cluster_stimulation = t5 - t4
+        t4 = time.time()
+        self.time_create_cluster_stimulation = t4 - t3
         print("Created cluster stimulations in {0:.2f} seconds.".format(
             self.time_create_cluster_stimulation))
 
-        # Stimulates only one cluster of an area as pulvinar would
-        self.create_pulvinar_stimulation()
-        t6 = time.time()
         self.network_memory = self.memory()
-        self.time_create_pulvinar_stimulation = t6 - t5
-        print("Created pulvinar stimulations in {0:.2f} seconds.".format(
-            self.time_create_pulvinar_stimulation))
-
         print(f'Calls to connect: {connect.call_counter}')
         print(f'Number of synapses: {connect.synapse_counter}')
-        
+
         self.save_network_gids()
+        self.save_cluster_stim_gids()
 
         print("Network size:", nest.GetKernelStatus('network_size'))
-        print("Saved network in {0:2f} seconds.".format(time.time() - t3))
+        print("Saved network in {0:2f} seconds.".format(time.time() - t4))
         
-        t7 = time.time()
+        t5 = time.time()
         nest.Prepare()
-        self.time_network_prepare = time.time() - t7
+        self.time_network_prepare = time.time() - t5
         print("Preparation took {0:.2f} seconds.".format(self.time_network_prepare))
         
-        t8 = time.time()
+        t6 = time.time()
         nest.Run(self.pre_T)
-        self.time_presimulate = time.time() - t8
+        self.time_presimulate = time.time() - t6
         print("Presimulated network in {0:.2f} seconds.".format(self.time_presimulate))
         self.intermediate_kernel_status = nest.kernel_status
 
-        t8 = time.time()
+        t7 = time.time()
         nest.Run(self.T)
-        self.time_simulate = time.time() - t8
+        self.time_simulate = time.time() - t7
         
         self.total_memory = self.memory()
         print("Simulated network in {0:.2f} seconds.".format(self.time_simulate))
@@ -403,9 +390,7 @@ class Simulation:
              'py_time_presimulate': self.time_presimulate,
              'py_time_network_prepare': self.time_network_prepare,
              'py_time_simulate': self.time_simulate,
-             'py_time_create_stimulation': self.time_create_stimulation,
              'py_time_create_cluster_stimulation': self.time_create_cluster_stimulation,
-             'py_time_create_pulvinar_stimulation': self.time_create_pulvinar_stimulation,
              'base_memory': self.base_memory,
              'network_memory': self.network_memory,
              'total_memory': self.total_memory}
@@ -470,6 +455,19 @@ class Simulation:
             for key, value in d.items():
                 f.write(key + ' ' + str(value) + '\n')
 
+        try:
+            fn_cycle_time = os.path.join(self.data_dir,
+                                         'recordings',
+                                         '_'.join((self.label,
+                                                   'cycle_time_log',
+                                                   str(nest.Rank()))))
+
+            np.savetxt(fn_cycle_time, np.transpose([d['cycle_time_log']['time_update'], d['cycle_time_log']['time_communicate_spike_data'], 
+                                                    d['cycle_time_log']['local_spike_counter']]))
+        except KeyError:
+            # KeyError if compiled without cycle timers
+            pass
+    
     def save_network_gids(self): 
         with open(os.path.join(self.data_dir,
                                'recordings',
@@ -499,10 +497,12 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop) not in area.microstimulation_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
-                                gid = area.microstimulation_gid.get()['global_id']
+                                gid = area.microstimulation_gid[(layer, pop)].get()['global_id']
                             else:
-                                gid = area.microstimulation_gid
+                                gid = area.microstimulation_gid[(layer, pop)]
                             f.write("{area},{layer},{pop},{cluster},{g0}\n".format(area=area.name,
                                                                                    layer=layer,
                                                                                    pop=pop,
@@ -517,6 +517,8 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop, cluster) not in area.cluster_stimulation_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
                                 gid = area.cluster_stimulation_gid[(layer, pop, cluster)].get()['global_id']
                             else:
@@ -535,6 +537,8 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop, cluster) not in area.pulvinar_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
                                 gid = area.pulvinar_gid[(layer, pop, cluster)].get()['global_id']
                             else:
@@ -588,7 +592,7 @@ class Area:
         for t_layer, d1 in self.synapses.items():
             for t_pop, d2 in d1.items():
                 for t_cluster in d2:
-                    self.populations.append((t_layer, t_pop, t_cluster)) 
+                    self.populations.append((t_layer, t_pop, t_cluster))
 
         self.K_per_target_area = self.network.K[self.name]   
 
@@ -686,13 +690,22 @@ class Area:
                     nest.Connect(self.simulation.voltmeter,
                                  tuple(range(self.gids[pop][0], self.gids[pop][0] + nrec + 1)))
         if self.network.params['input_params']['poisson_input']:
-            self.poisson_generators = []
+            self.poisson_generators = {} 
             for pop in self.populations:
-                K_ext = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['external']['external']['external']['external']
-                W_ext = self.network.W[self.name][pop[0]][pop[1]][pop[2]]['external']['external']['external']['external']
-                pg = nest.Create('poisson_generator')
-                nest.SetStatus(
-                    pg, {'rate': self.network.rates[self.name][pop[0]][pop[1]] * K_ext})
+                layer, pop_type, cluster = pop
+                key = (layer, pop_type)
+                if key not in self.poisson_generators:
+                    # Rate, K_ext and W_ext are identical across all clusters of
+                    # a given (layer, pop_type), so a single generator per
+                    # (layer, pop_type) suffices instead of one per cluster.
+                    K_ext = self.K_per_target_area[layer][pop_type][cluster]['external']['external']['external']['external']
+                    pg = nest.Create('poisson_generator')
+                    nest.SetStatus(
+                        pg, {'rate': self.network.rates[self.name][layer][pop_type] * K_ext})
+                    self.poisson_generators[key] = pg 
+                pg = self.poisson_generators[key]
+
+                W_ext = self.network.W[self.name][layer][pop_type][cluster]['external']['external']['external']['external']
                 syn_spec = {'weight': W_ext}
                 if self.network.params['USING_NEST_3']:
                     nest.Connect(pg,
@@ -701,66 +714,76 @@ class Area:
                 else:
                     nest.Connect(pg,
                                  tuple(
-                                     range(self.gids[pop][0], self.gids[pop][1] + 1)),
+                                     range(self.gids[pop][0], self.gids[pop][1] + 1)), 
                                  syn_spec=syn_spec)
-                self.poisson_generators.append(pg[0])
 
     def connect_microstimulation(self):
         """ Connects the microstimulation population to the corresponding areas."""
+        self.stim_rate = self.stim_area_params['stim_rate']
+        self.poisson_generators_stim = {}
+        self.microstimulation_gid = {}
+        if self.stim_rate > 0.:
+            for pop in self.populations:
+                layer, pop_type, cluster = pop
+                key = (layer, pop_type)
+                if key not in self.poisson_generators_stim:
+                    # Rate and K_stim are identical across all clusters of a
+                    # given (layer, pop_type), so a single generator per
+                    # (layer, pop_type) suffices instead of one per cluster.
+                    K_stim = self.K_per_target_area[layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                    self.stim_start = self.stim_area_params['stim_start']
+                    self.stim_duration = self.stim_area_params['stim_duration']
+                    self.stop_stim = self.stim_start + self.stim_duration
+
+                    poisson_stim = nest.Create('poisson_generator')
+                    self.microstimulation_gid[key] = poisson_stim[0]
+                    nest.SetStatus(
+                        poisson_stim, {
+                            'rate': self.stim_rate * K_stim,
+                            'start': self.stim_start,
+                            'stop': self.stop_stim
+                            }
+                        )
+
+                    print('area', self.name)
+                    print('layer', layer)
+                    print('population', pop_type)
+                    print('cluster', cluster)
+                    print('rate', self.stim_rate)
+
+                    self.poisson_generators_stim[key] = poisson_stim
+
+                poisson_stim = self.poisson_generators_stim[key]
+                W_stim = self.network.W[self.name][layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                W_stim_sd = self.network.W_sd[self.name][layer][pop_type]['stim']['stim']['stim']
+                syn_spec = {
+                        'synapse_model': 'static_synapse',
+                        'weight': nest.random.normal(
+                            mean=W_stim,
+                            std=W_stim_sd
+                            )
+                          }
+
+                if self.network.params['USING_NEST_3']:
+                    nest.Connect(poisson_stim,
+                                 self.gids[pop],
+                                 syn_spec=syn_spec
+                                 )
+                else:
+                    nest.Connect(poisson_stim,
+                                 tuple(
+                                     range(
+                                         self.gids[pop][0], 
+                                         self.gids[pop][1] + 1
+                                         )
+                                     ),
+                                 syn_spec=syn_spec
+                                 )
         if nest.Rank() == 0:
             print('Microstimulation connection established')
-        for pop in self.populations:
-            K_stim = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['stim']['stim']['stim']['stim']
-            W_stim = self.network.W[self.name][pop[0]][pop[1]][pop[2]]['stim']['stim']['stim']['stim']
-            W_stim_sd = self.network.W_sd[self.name][pop[0]][pop[1]]['stim']['stim']['stim']
-            self.stop_stim = (self.stim_area_params['stim_start'] +
-                              self.stim_area_params['stim_duration'])
-
-            poisson_stim = nest.Create('poisson_generator')
-            self.microstimulation_gid = poisson_stim[0]
-            nest.SetStatus(
-                poisson_stim, {
-                    'rate': self.stim_area_params['stim_rate'] * K_stim,
-                    'start': self.stim_area_params['stim_start'],
-                    'stop': self.stop_stim
-                    }
-                )
-
-            if self.stim_area_params['stim_rate'] > 0.:
-                print('area', self.name)
-                print('layer', pop[0])
-                print('population', pop[1])
-                print('cluster', pop[2])
-                print('rate', self.stim_area_params['stim_rate'])
-            
-            syn_spec = {
-                    'synapse_model': 'static_synapse',
-                    'weight': nest.random.normal(
-                        mean=W_stim,
-                        std=W_stim_sd
-                        )
-                      }
-
-            if self.network.params['USING_NEST_3']:
-                nest.Connect(poisson_stim,
-                             self.gids[pop],
-                             syn_spec=syn_spec
-                             )
-            else:
-                nest.Connect(poisson_stim,
-                             tuple(
-                                 range(
-                                     self.gids[pop][0], 
-                                     self.gids[pop][1] + 1
-                                     )
-                                 ),
-                             syn_spec=syn_spec
-                             )
 
     def connect_cluster_stimulation(self):
-        """ Connects the microstimulation population to the corresponding areas."""
-        if nest.Rank() == 0:
-            print('Cluster stimulation connection established')
+        """ #TODO """
         self.cluster_stimulation_gid = {}
         for pop in self.populations:
             # pop contains layer, population, cluster
@@ -781,6 +804,8 @@ class Area:
                 # means that until t=10 rate is zero, between t=10 and t=20 the
                 # rate is 12, between t=20 and t=30 the rate is 0, and from
                 # t=30 on the rate is 16
+                if not any(r != 0 for r in stim_rate):
+                    continue
                 rate = [r * K for r in stim_rate]
 
                 poisson_stim = nest.Create('inhomogeneous_poisson_generator')
@@ -791,14 +816,17 @@ class Area:
                         'rate_values': rate,
                         }
                     )
-                if len(stim_rate) > 0:
-                    print('area', self.name)
-                    print('layer', layer)
-                    print('population', population)
-                    print('cluster', cluster)
-                    print('rate', rate)
-                    print('stim_start', stim_start)
+
+                print('area', self.name)
+                print('layer', layer)
+                print('population', population)
+                print('cluster', cluster)
+                print('rate', rate)
+                print('stim_start', stim_start)
+
             else:
+                if stim_rate == 0:
+                    continue
                 stim_stop = (stim_start + stim_duration)
 
                 rate = stim_rate * K
@@ -813,12 +841,11 @@ class Area:
                         }
                     )
 
-                if stim_rate > 0.:
-                    print('area', self.name)
-                    print('layer', layer)
-                    print('population', population)
-                    print('cluster', cluster)
-                    print('rate', stim_rate)
+                print('area', self.name)
+                print('layer', layer)
+                print('population', population)
+                print('cluster', cluster)
+                print('rate', stim_rate)
             
             syn_spec = {
                     'synapse_model': 'static_synapse',
@@ -843,11 +870,11 @@ class Area:
                                  ),
                              syn_spec=syn_spec
                              )
+        if nest.Rank() == 0:
+            print('Cluster stimulation connection established')
 
     def connect_pulvinar_stimulation(self):
         """ Connects the pulvinar population to the corresponding areas."""
-        if nest.Rank() == 0:
-            print('Cluster stimulation connection established')
         self.pulvinar_gid = {}
         for pop in self.populations:
             # pop contains layer, population, cluster
@@ -867,6 +894,8 @@ class Area:
                 # means that until t=10 rate is zero, between t=10 and t=20 the
                 # rate is 12, between t=20 and t=30 the rate is 0, and from
                 # t=30 on the rate is 16
+                if not any(r != 0 for r in stim_rate):
+                    continue
                 rate = [r * K for r in stim_rate]
 
                 poisson_stim = nest.Create('inhomogeneous_poisson_generator')
@@ -877,14 +906,15 @@ class Area:
                         'rate_values': rate,
                         }
                     )
-                if len(stim_rate) > 0:
-                    print('area', self.name)
-                    print('layer', layer)
-                    print('population', population)
-                    print('cluster', cluster)
-                    print('rate', rate)
-                    print('stim_start', stim_start)
+                print('area', self.name)
+                print('layer', layer)
+                print('population', population)
+                print('cluster', cluster)
+                print('rate', rate)
+                print('stim_start', stim_start)
             else:
+                if stim_rate == 0.:
+                    continue
                 stim_stop = (stim_start + stim_duration)
 
                 rate = stim_rate * K
@@ -898,22 +928,20 @@ class Area:
                         'stop': stim_stop
                         }
                     )
-
-                if stim_rate > 0.:
-                    print('area', self.name)
-                    print('layer', layer)
-                    print('population', population)
-                    print('cluster', cluster)
-                    print('rate', stim_rate)
-                    print('stim_start', stim_start)
+                print('area', self.name)
+                print('layer', layer)
+                print('population', population)
+                print('cluster', cluster)
+                print('rate', stim_rate)
+                print('stim_start', stim_start)
             
             syn_spec = {
                       'synapse_model': 'static_synapse',
-                      'weight': nest.random.normal(
-                          mean=W,
-                          std=W_sd
-                          )
-                        }
+                  'weight': nest.random.normal(
+                      mean=W,
+                      std=W_sd
+                      )
+                    }
 
             if self.network.params['USING_NEST_3']:
                 nest.Connect(poisson_stim,
@@ -930,6 +958,8 @@ class Area:
                                  ),
                              syn_spec=syn_spec
                              )
+        if nest.Rank() == 0:
+            print('Pulvinar stimulation connection established')
 
     def create_additional_input(self, input_type, source_area_name, cc_input):
         """
