@@ -497,10 +497,12 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop) not in area.microstimulation_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
-                                gid = area.microstimulation_gid.get()['global_id']
+                                gid = area.microstimulation_gid[(layer, pop)].get()['global_id']
                             else:
-                                gid = area.microstimulation_gid
+                                gid = area.microstimulation_gid[(layer, pop)]
                             f.write("{area},{layer},{pop},{cluster},{g0}\n".format(area=area.name,
                                                                                    layer=layer,
                                                                                    pop=pop,
@@ -717,34 +719,43 @@ class Area:
 
     def connect_microstimulation(self):
         """ Connects the microstimulation population to the corresponding areas."""
-        for pop in self.populations:
-            K_stim = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['stim']['stim']['stim']['stim']
-            W_stim = self.network.W[self.name][pop[0]][pop[1]][pop[2]]['stim']['stim']['stim']['stim']
-            W_stim_sd = self.network.W_sd[self.name][pop[0]][pop[1]]['stim']['stim']['stim']
-            stim_start = self.stim_area_params['stim_start']
-            stim_rate = self.stim_area_params['stim_rate']
-            stim_duration = self.stim_area_params['stim_duration']
+        self.stim_rate = self.stim_area_params['stim_rate']
+        self.poisson_generators_stim = {}
+        self.microstimulation_gid = {}
+        if self.stim_rate > 0.:
+            for pop in self.populations:
+                layer, pop_type, cluster = pop
+                key = (layer, pop_type)
+                if key not in self.poisson_generators_stim:
+                    # Rate and K_stim are identical across all clusters of a
+                    # given (layer, pop_type), so a single generator per
+                    # (layer, pop_type) suffices instead of one per cluster.
+                    K_stim = self.K_per_target_area[layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                    self.stim_start = self.stim_area_params['stim_start']
+                    self.stim_duration = self.stim_area_params['stim_duration']
+                    self.stop_stim = self.stim_start + self.stim_duration
 
-            if stim_rate > 0.:
+                    poisson_stim = nest.Create('poisson_generator')
+                    self.microstimulation_gid[key] = poisson_stim[0]
+                    nest.SetStatus(
+                        poisson_stim, {
+                            'rate': self.stim_rate * K_stim,
+                            'start': self.stim_start,
+                            'stop': self.stop_stim
+                            }
+                        )
 
-                stop_stim = stim_start + stim_duration
+                    print('area', self.name)
+                    print('layer', layer)
+                    print('population', pop_type)
+                    print('cluster', cluster)
+                    print('rate', self.stim_rate)
 
-                poisson_stim = nest.Create('poisson_generator')
-                self.microstimulation_gid = poisson_stim[0]
-                nest.SetStatus(
-                    poisson_stim, {
-                        'rate': stim_rate * K_stim,
-                        'start': stim_start,
-                        'stop': stop_stim
-                        }
-                    )
+                    self.poisson_generators_stim[key] = poisson_stim
 
-                print('area', self.name)
-                print('layer', pop[0])
-                print('population', pop[1])
-                print('cluster', pop[2])
-                print('rate', stim_rate)
-            
+                poisson_stim = self.poisson_generators_stim[key]
+                W_stim = self.network.W[self.name][layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                W_stim_sd = self.network.W_sd[self.name][layer][pop_type]['stim']['stim']['stim']
                 syn_spec = {
                         'synapse_model': 'static_synapse',
                         'weight': nest.random.normal(
