@@ -347,8 +347,9 @@ class Simulation:
         self.network_memory = self.memory()
         print(f'Calls to connect: {connect.call_counter}')
         print(f'Number of synapses: {connect.synapse_counter}')
-        
+
         self.save_network_gids()
+        self.save_cluster_stim_gids()
 
         print("Network size:", nest.GetKernelStatus('network_size'))
         print("Saved network in {0:2f} seconds.".format(time.time() - t4))
@@ -514,6 +515,8 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop, cluster) not in area.cluster_stimulation_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
                                 gid = area.cluster_stimulation_gid[(layer, pop, cluster)].get()['global_id']
                             else:
@@ -532,6 +535,8 @@ class Simulation:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop, d2 in d1.items():
                         for cluster in d2:
+                            if (layer, pop, cluster) not in area.pulvinar_gid:
+                                continue
                             if self.network.params['USING_NEST_3']:
                                 gid = area.pulvinar_gid[(layer, pop, cluster)].get()['global_id']
                             else:
