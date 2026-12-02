@@ -125,8 +125,8 @@ def process_raw_data():
 
     # to ignore the external sources in data
     def without_ext(l):
-        s_l = set(l) & area_set
-        return s_l
+        # Keep the order of l (a set would make the output order random)
+        return [a for a in l if a in area_set]
 
     """
     Set input and output paths
