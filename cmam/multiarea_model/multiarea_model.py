@@ -95,7 +95,8 @@ class MultiAreaModel:
         # Initialize network from dictionary or reopen from label
         # =======================================================
         if isinstance(network_spec, dict):
-            print("Initializing network from dictionary.")
+            if nest.Rank() == 0:
+                print("Initializing network from dictionary.")
             # check_custom_params(network_spec, self.params)
             self.custom_params = network_spec
             p_ = 'multiarea_model/data_multiarea/custom_data_files'
@@ -135,7 +136,8 @@ class MultiAreaModel:
                     )
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'compute_Model_params took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'compute_Model_params took {passed_time} s')
 
             with open(tmp_data_fn, 'r') as f:
                 dat = json.load(f)
@@ -170,7 +172,8 @@ class MultiAreaModel:
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'transformation of nested dicts took {passed_time} s') 
+            if nest.Rank() == 0:
+                print(f'transformation of nested dicts took {passed_time} s')
             
             # =========================
             # Rescale E to I, 5E and 6E
@@ -230,7 +233,8 @@ class MultiAreaModel:
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'scaling 5E 6E EtoI took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'scaling 5E 6E EtoI took {passed_time} s')
 
             # ==================================================================
             # Rescale cc-connections (chi) and cc-connections inh vs exc (chi_I)
@@ -285,7 +289,8 @@ class MultiAreaModel:
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'gba took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'gba took {passed_time} s')
             # ==================================================================
             # If K_stable is specified in the params, load the stabilized matrix
             # ==================================================================
@@ -313,7 +318,8 @@ class MultiAreaModel:
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'calculation of K and synapses took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'calculation of K and synapses took {passed_time} s')
             # ===================================
             # Set background rates
             # The base case uses the same input rate for every area. By setting
@@ -351,12 +357,14 @@ class MultiAreaModel:
                                        1e3 / (tau_m * K_ext * tau_syn * W_ext / C_m)) * (V_th - E_L) * eta_ext
                                self.rates[a][l][p] = val
                            except KeyError:
-                                print("Missing external input for {a}-{l}-{p}, setting rate to 0.")
+                                if nest.Rank() == 0:
+                                    print(f"Missing external input for {a}-{l}-{p}, setting rate to 0.")
                                 self.rates[a][l][p] = 0.0
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'setting of rates took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'setting of rates took {passed_time} s')
 
             # ===========================================================
             # Optionally scale down and adjust all parameters accordingly
@@ -482,7 +490,8 @@ class MultiAreaModel:
 
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'downscaling took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'downscaling took {passed_time} s')
             
             # Initialize result
             self.K_areas = nested_dict() 
@@ -581,7 +590,8 @@ class MultiAreaModel:
             self.J = apply_clustering_strengths(self.J, CLUSTER, self.params)
 
         else:
-            print("Initializing network from label.")
+            if nest.Rank() == 0:
+                print("Initializing network from label.")
             parameter_fn = os.path.join(data_path,
                                         data_folder_hash,
                                         '{}_config'.format(self.data_folder_hash))
@@ -639,7 +649,8 @@ class MultiAreaModel:
             self.load_dumps(sim_path, self.params)
             te = time.time()
             passed_time = round(te - ts, 3)
-            print(f'loading dumps took {passed_time} s')
+            if nest.Rank() == 0:
+                print(f'loading dumps took {passed_time} s')
         
 
 
@@ -656,7 +667,8 @@ class MultiAreaModel:
             self.init_theory(theory_spec)
         te = time.time()
         passed_time = round(te - ts, 3)
-        print(f'init theory took {passed_time} s')
+        if nest.Rank() == 0:
+            print(f'init theory took {passed_time} s')
 
         ts = time.time()
         if simulation:
@@ -667,7 +679,8 @@ class MultiAreaModel:
             self.init_simulation(sim_spec, network_spec)
         te = time.time()
         passed_time = round(te - ts, 3)
-        print(f'init simulation took {passed_time} s')
+        if nest.Rank() == 0:
+            print(f'init simulation took {passed_time} s')
 
         ts = time.time()
         if analysis:
@@ -679,7 +692,8 @@ class MultiAreaModel:
             self.init_analysis(ana_spec)
         te = time.time()
         passed_time = round(te - ts, 3)
-        print(f'init analysis took {passed_time} s')
+        if nest.Rank() == 0:
+            print(f'init analysis took {passed_time} s')
 
     def __str__(self):
         s = "Multi-area network {} with custom parameters: \n".format(self.label)
@@ -725,6 +739,9 @@ class MultiAreaModel:
                 J_E_minus = (Q - J_E_plus) / (Q - 1)
                 J_I_plus = 1 + R_J * (J_E_plus - 1)
                 J_I_minus = (Q - J_I_plus) / (Q - 1)
+
+            else:
+                assert J_E_plus == 1
 
             params = nested_update(
                     params,
@@ -845,7 +862,8 @@ class MultiAreaModel:
 
         te = time.time()
         passed_time = round(te - ts, 3)
-        print(f'cluster specific cc connections took {passed_time} s')
+        if nest.Rank() == 0:
+            print(f'cluster specific cc connections took {passed_time} s')
 
         # =========================================================================
         # Mini Clusters with big pool
@@ -860,7 +878,8 @@ class MultiAreaModel:
 
         te = time.time()
         passed_time = round(te - ts, 3)
-        print(f'mini clusters took {passed_time} s')
+        if nest.Rank() == 0:
+            print(f'mini clusters took {passed_time} s')
     
     def get_scaling_df(
             self,
@@ -1082,5 +1101,6 @@ def apply_clustering_strengths(W, CLUSTER, params):
     
     te = time.time()
     passed_time = round(te - ts, 3)
-    print(f'setting of clustered weights (cluster_cc_connections is {cluster_cc_connections}) took {passed_time} s')
+    if nest.Rank() == 0:
+        print(f'setting of clustered weights (cluster_cc_connections is {cluster_cc_connections}) took {passed_time} s')
     return W
