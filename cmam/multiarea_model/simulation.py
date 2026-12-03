@@ -474,8 +474,8 @@ class Simulation:
                                'network_gids.txt'), 'w') as f:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
-                    for pop, d2 in d1.items():
-                        for cluster in d2:
+                    for pop in d1:
+                        for cluster in area.clusters:
                             if self.network.params['USING_NEST_3']:
                                 first_id = area.gids[(layer, pop, cluster)][0].get()['global_id']
                                 last_id = area.gids[(layer, pop, cluster)][-1].get()['global_id']
@@ -495,8 +495,8 @@ class Simulation:
                                'stim_gids.txt'), 'w') as f:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
-                    for pop, d2 in d1.items():
-                        for cluster in d2:
+                    for pop in d1:
+                        for cluster in area.clusters:
                             if (layer, pop) not in area.microstimulation_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -515,8 +515,8 @@ class Simulation:
                                'cluster_stimulation_gid.txt'), 'w') as f:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
-                    for pop, d2 in d1.items():
-                        for cluster in d2:
+                    for pop in d1:
+                        for cluster in area.clusters:
                             if (layer, pop, cluster) not in area.cluster_stimulation_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -535,8 +535,8 @@ class Simulation:
                                'pulvinar_gid.txt'), 'w') as f:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
-                    for pop, d2 in d1.items():
-                        for cluster in d2:
+                    for pop in d1:
+                        for cluster in area.clusters:
                             if (layer, pop, cluster) not in area.pulvinar_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -582,6 +582,9 @@ class Area:
         # Contains information about pulvinar stimulation # TODO generalize naming
         self.cluster_stimulation_params = self.network.params['cluster'][self.name]['cluster_stimulation_parameters']
         self.pulvinar_params = self.network.params['cluster'][self.name]['pulvinar_stimulation_parameters']
+        self.cluster_params = self.network.params['cluster']
+        self.num_cluster = self.cluster_params[name]['Q']
+        self.clusters = [str(q) for q in range(self.num_cluster)]
         
         self.neuron_numbers = self.network.N[name]
         self.synapses = network.synapses[self.name]
@@ -590,8 +593,8 @@ class Area:
 
         self.populations = []
         for t_layer, d1 in self.synapses.items():
-            for t_pop, d2 in d1.items():
-                for t_cluster in d2:
+            for t_pop in d1:
+                for t_cluster in self.clusters:
                     self.populations.append((t_layer, t_pop, t_cluster))
 
         self.K_per_target_area = self.network.K[self.name]   
@@ -623,7 +626,7 @@ class Area:
         for pop in self.populations:
             I_e = self.network.add_DC_drive[self.name][pop[0]][pop[1]]
             if not self.network.params['input_params']['poisson_input']:
-                K_ext = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['external']['external']['external']['external']
+                K_ext = self.K_per_target_area[pop[0]][pop[1]]['external']['external']['external'] / self.cluster_params['external']['Q']
                 W_ext = self.network.W[self.name][pop[0]][pop[1]]['external']['external']['external']
                 tau_syn = self.network.params['neuron_params']['single_neuron_dict']['tau_syn_ex']
                 DC = K_ext * W_ext * tau_syn * 1.e-3 * \
@@ -632,7 +635,7 @@ class Area:
 
             # Store GIDCollection of each population
             self.gids[pop] = nest.Create(self.network.params['neuron_params']['neuron_model'],
-                              math.ceil(self.neuron_numbers[pop[0]][pop[1]][pop[2]]),
+                              math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_cluster),
                                          params={'I_e': I_e, 
                                                  'V_m': 
                                                  nest.random.normal(self.network.params['neuron_params']['V0_mean'],
@@ -681,8 +684,7 @@ class Area:
 
         if self.simulation.params['recording_dict']['record_vm']:
             for pop in self.populations:
-                nrec = int(self.simulation.params['recording_dict']['Nrec_vm_fraction'] *
-                           self.neuron_numbers[pop[0]][pop[1]][pop[2]])
+                nrec = int(self.simulation.params['recording_dict']['Nrec_vm_fraction'] * math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_cluster))
                 if self.network.params['USING_NEST_3']:
                     nest.Connect(self.simulation.voltmeter,
                                  self.gids[pop][:nrec])
@@ -698,14 +700,14 @@ class Area:
                     # Rate, K_ext and W_ext are identical across all clusters of
                     # a given (layer, pop_type), so a single generator per
                     # (layer, pop_type) suffices instead of one per cluster.
-                    K_ext = self.K_per_target_area[layer][pop_type][cluster]['external']['external']['external']['external']
+                    K_ext = self.K_per_target_area[layer][pop_type]['external']['external']['external'] / self.cluster_params['external']['Q']
                     pg = nest.Create('poisson_generator')
                     nest.SetStatus(
                         pg, {'rate': self.network.rates[self.name][layer][pop_type] * K_ext})
                     self.poisson_generators[key] = pg 
                 pg = self.poisson_generators[key]
 
-                W_ext = self.network.W[self.name][layer][pop_type][cluster]['external']['external']['external']['external']
+                W_ext = self.network.W[self.name][layer][pop_type]['external']['external']['external']
                 syn_spec = {'weight': W_ext}
                 if self.network.params['USING_NEST_3']:
                     nest.Connect(pg,
@@ -730,7 +732,7 @@ class Area:
                     # Rate and K_stim are identical across all clusters of a
                     # given (layer, pop_type), so a single generator per
                     # (layer, pop_type) suffices instead of one per cluster.
-                    K_stim = self.K_per_target_area[layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                    K_stim = self.K_per_target_area[layer][pop_type]['stim']['stim']['stim'] / self.cluster_params['stim']['Q']
                     self.stim_start = self.stim_area_params['stim_start']
                     self.stim_duration = self.stim_area_params['stim_duration']
                     self.stop_stim = self.stim_start + self.stim_duration
@@ -754,7 +756,7 @@ class Area:
                     self.poisson_generators_stim[key] = poisson_stim
 
                 poisson_stim = self.poisson_generators_stim[key]
-                W_stim = self.network.W[self.name][layer][pop_type][cluster]['stim']['stim']['stim']['stim']
+                W_stim = self.network.W[self.name][layer][pop_type]['stim']['stim']['stim']
                 W_stim_sd = self.network.W_sd[self.name][layer][pop_type]['stim']['stim']['stim']
                 syn_spec = {
                         'synapse_model': 'static_synapse',
@@ -787,10 +789,10 @@ class Area:
         self.cluster_stimulation_gid = {}
         for pop in self.populations:
             # pop contains layer, population, cluster
-            layer, population, cluster = pop
-            K = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['cluster_stim']['cluster_stim']['cluster_stim']['cluster_stim']
-            W = self.network.W[self.name][pop[0]][pop[1]][pop[2]]['cluster_stim']['cluster_stim']['cluster_stim']['cluster_stim']
-            W_sd = self.network.W_sd[self.name][pop[0]][pop[1]]['cluster_stim']['cluster_stim']['cluster_stim']
+            layer, pop_type, cluster = pop
+            K = self.K_per_target_area[layer][pop_type]['cluster_stim']['cluster_stim']['cluster_stim'] / self.cluster_params['cluster_stim']['Q']
+            W = self.network.W[self.name][layer][pop_type]['cluster_stim']['cluster_stim']['cluster_stim']
+            W_sd = self.network.W_sd[self.name][layer][pop_type]['cluster_stim']['cluster_stim']['cluster_stim']
 
             stim_start = self.cluster_stimulation_params[cluster]['stim_start']
             stim_rate = self.cluster_stimulation_params[cluster]['stim_rate']
@@ -819,7 +821,7 @@ class Area:
 
                 print('area', self.name)
                 print('layer', layer)
-                print('population', population)
+                print('population', pop_type)
                 print('cluster', cluster)
                 print('rate', rate)
                 print('stim_start', stim_start)
@@ -843,7 +845,7 @@ class Area:
 
                 print('area', self.name)
                 print('layer', layer)
-                print('population', population)
+                print('population', pop_type)
                 print('cluster', cluster)
                 print('rate', stim_rate)
             
@@ -878,10 +880,10 @@ class Area:
         self.pulvinar_gid = {}
         for pop in self.populations:
             # pop contains layer, population, cluster
-            layer, population, cluster = pop
-            K = self.K_per_target_area[pop[0]][pop[1]][pop[2]]['pulvinar']['pulvinar']['pulvinar']['pulvinar']
-            W = self.network.W[self.name][pop[0]][pop[1]][pop[2]]['pulvinar']['pulvinar']['pulvinar']['pulvinar']
-            W_sd = self.network.W_sd[self.name][pop[0]][pop[1]]['pulvinar']['pulvinar']['pulvinar']
+            layer, pop_type, cluster = pop
+            K = self.K_per_target_area[layer][pop_type]['pulvinar']['pulvinar']['pulvinar'] / self.cluster_params['pulvinar']['Q']
+            W = self.network.W[self.name][layer][pop_type]['pulvinar']['pulvinar']['pulvinar']
+            W_sd = self.network.W_sd[self.name][layer][pop_type]['pulvinar']['pulvinar']['pulvinar']
 
             stim_start = self.pulvinar_params[cluster]['stim_start']
             stim_rate = self.pulvinar_params[cluster]['stim_rate']
@@ -908,7 +910,7 @@ class Area:
                     )
                 print('area', self.name)
                 print('layer', layer)
-                print('population', population)
+                print('population', pop_type)
                 print('cluster', cluster)
                 print('rate', rate)
                 print('stim_start', stim_start)
@@ -930,7 +932,7 @@ class Area:
                     )
                 print('area', self.name)
                 print('layer', layer)
-                print('population', population)
+                print('population', pop_type)
                 print('cluster', cluster)
                 print('rate', stim_rate)
                 print('stim_start', stim_start)
@@ -996,7 +998,7 @@ class Area:
             for source_pop in self.network.structure[source_area_name]:
                 syn_spec = {'weight': W[''.join(pop[:-1])][source_pop],
                             'delay': delay}
-                K = synapses[''.join(pop[:-1])][source_pop] / sum(self.neuron_numbers[pop[0]][pop[1]].values())
+                K = synapses[''.join(pop[:-1])][source_pop] / self.neuron_numbers[pop[0]][pop[1]]
                 if input_type == 'het_current_nonstat':
                     curr_gen = nest.Create('step_current_generator')
                     dt = self.simulation.params['dt']
@@ -1045,14 +1047,27 @@ def connect(simulation,
         Source area of the projection
     """
     network = simulation.network
+    cluster_params = network.params['cluster']
+    connection_params = network.params['connection_params']
+    cluster_cc_connections = connection_params['cluster_cc_connections'] # cluster connections across areas
+    mini_cluster = connection_params['mini_cluster']
+
+    w_scale = {}
+    if target_area.name == source_area.name:
+        c = cluster_params[target_area.name]
+        w_scale = {('E', True): c['J_E_plus'],  ('E', False): c['J_E_minus'], ('I', True): c['J_I_plus'],  ('I', False): c['J_I_minus']}
+    elif cluster_cc_connections:
+        c = connection_params
+        w_scale = {('E', True): c['cc_J_E_plus'],  ('E', False): c['cc_J_E_minus'], ('I', True): c['cc_J_I_plus'],  ('I', False): c['cc_J_I_minus']} 
     
     for (layer_t, pop_t, c_t) in target_area.populations:
         for (layer_s, pop_s, c_s) in source_area.populations:
 
             # Number of synapses
             number_of_synapses = math.ceil(
-                network.synapses[target_area.name][layer_t][pop_t][c_t]
-                                [source_area.name][layer_s][pop_s][c_s]
+                network.synapses[target_area.name][layer_t][pop_t]
+                                [source_area.name][layer_s][pop_s] / 
+                                (cluster_params[target_area.name]['Q'] * cluster_params[source_area.name]['Q'])
             )
 
             if number_of_synapses > 0:
@@ -1076,10 +1091,15 @@ def connect(simulation,
                     mean_delay = s / v
 
                 # Mean synaptic weight
-                mean_weight = network.W[target_area.name][layer_t][pop_t][c_t][source_area.name][layer_s][pop_s][c_s]
+                mean_weight = network.W[target_area.name][layer_t][pop_t][source_area.name][layer_s][pop_s]
                 
+                # Apply clustering strengths
                 # Standard deviation of weight
                 std_weight = network.W_sd[target_area.name][layer_t][pop_t][source_area.name][layer_s][pop_s]
+
+                if w_scale and not (mini_cluster and (c_t == '0' or c_s == '0')):
+                    pop_key = 'E' if (pop_t == 'E' and pop_s == 'E') else 'I'
+                    mean_weight *= w_scale[(pop_key, c_t == c_s)]
 
                 syn_spec = {
                     'synapse_model': 'static_synapse',

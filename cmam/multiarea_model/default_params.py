@@ -399,6 +399,7 @@ cluster_areas = {area: deepcopy(cluster_default) for area in complete_area_list}
 cluster_areas.update({'external': deepcopy(cluster_default)})
 cluster_areas.update({'stim': deepcopy(cluster_default)})
 cluster_areas.update({'cluster_stim': deepcopy(cluster_default)})
+cluster_areas.update({'pulvinar': deepcopy(cluster_default)}) #NOTE: delete?
 
 network_params.update({'cluster': cluster_areas})
 

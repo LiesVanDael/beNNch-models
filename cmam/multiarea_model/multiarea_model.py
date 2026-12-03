@@ -576,18 +576,6 @@ class MultiAreaModel:
                             area_list_fn)
             elif isinstance(network_spec, str):
                 assert(network_spec == self.data_folder_hash)
-            CLUSTER = self.params['cluster']
-
-            CLUSTER['pulvinar'] = deepcopy(CLUSTER['cluster_stim'])
-            
-            self.W = clusterize_4(self.W, CLUSTER)
-            self.K = clusterize_4(self.K, CLUSTER, K=True) # TODO
-            self.N = clusterize_2(self.N, CLUSTER) # TODO: CLUSTER
-            self.synapses = clusterize_4(self.synapses, CLUSTER, syn=True)
-            self.J = clusterize_4(self.J, CLUSTER)
-            
-            self.W = apply_clustering_strengths(self.W, CLUSTER, self.params) # TODO: check whether right params
-            self.J = apply_clustering_strengths(self.J, CLUSTER, self.params)
 
         else:
             if nest.Rank() == 0:
@@ -1021,86 +1009,3 @@ class MultiAreaModel:
                                 synapses[a_t][layer_t][pop_t][a_s][layer_s][pop_s] = val*n_val
 
         return self.N, synapses, x 
-
-
-def clusterize_4(d, cluster_params, syn=False, K=False):
-    new_dict = nested_dict()
-    for a_t, d1 in d.items():
-        cluster_t = cluster_params[a_t]['CLUSTER']
-        for layer_t, d2 in d1.items():
-            for pop_t, d3 in d2.items():
-                for c0 in cluster_t:
-                    for a_s, d4 in d3.items():
-                        cluster_s = cluster_params[a_s]['CLUSTER']
-                        divider = 1.
-                        if syn:
-                            divider = 1. / cluster_params[a_t]['Q'] / cluster_params[a_s]['Q']
-                        if K:
-                            divider = 1./ cluster_params[a_s]['Q']
-                        for layer_s, d5 in d4.items():
-                            for pop_s, d6 in d5.items():
-                                val = d6 * divider
-                                if syn:
-                                    val = int(math.ceil(val))
-                                if pop_s == 'E' or pop_s == 'I':
-                                    for c1 in cluster_s:
-                                        new_dict[a_t][layer_t][pop_t][c0][a_s][layer_s][pop_s][c1] = val
-                                else:
-                                    new_dict[a_t][layer_t][pop_t][c0][a_s][layer_s][pop_s][pop_s] = val
-    return new_dict
-
-def clusterize_2(d, cluster_params): 
-    new_dict = nested_dict()
-    for a, d1 in d.items():
-        cluster = cluster_params[a]['CLUSTER'] 
-        num_cluster = cluster_params[a]['Q'] 
-        for layer, d2 in d1.items():
-            for pop, d3 in d2.items():
-                for c0 in cluster:
-                    new_dict[a][layer][pop][c0] = int(math.ceil(d3 / num_cluster))
-    return new_dict
-
-def apply_clustering_strengths(W, CLUSTER, params):
-    # =============================================
-    # Apply clustering strengths JE+, JI+, JE-, JI-
-    # =============================================
-    ts = time.time()
-    cluster_cc_connections = \
-            params['connection_params']['cluster_cc_connections'] # cluster connections across areas
-    
-    for t_area in complete_area_list:
-        for t_layer in W[t_area]:
-            for t_pop in W[t_area][t_layer]:
-                for t_c in W[t_area][t_layer][t_pop]:
-                    for s_area in complete_area_list: 
-                        if (s_area == t_area):
-                            J_E_plus = params['cluster']['V1']['J_E_plus']
-                            J_E_minus = params['cluster']['V1']['J_E_minus']
-                            J_I_plus = params['cluster']['V1']['J_I_plus'] 
-                            J_I_minus = params['cluster']['V1']['J_I_minus']
-                        elif cluster_cc_connections:
-                            J_E_plus = params['connection_params']['cc_J_E_plus']
-                            J_E_minus = params['connection_params']['cc_J_E_minus']
-                            J_I_plus = params['connection_params']['cc_J_I_plus']
-                            J_I_minus = params['connection_params']['cc_J_I_minus']
-                        else: #TODO check
-                            continue
-                        for s_layer in W[t_area][t_layer][t_pop][t_c][s_area]:
-                            for s_pop in W[t_area][t_layer][t_pop][t_c][s_area][s_layer]:
-                                for s_c, val in W[t_area][t_layer][t_pop][t_c][s_area][s_layer][s_pop].items():
-                                    if t_c == s_c:
-                                        if t_pop == 'E' and s_pop == 'E':
-                                            W[t_area][t_layer][t_pop][t_c][s_area][s_layer][s_pop][s_c] *= J_E_plus
-                                        else:
-                                            W[t_area][t_layer][t_pop][t_c][s_area][s_layer][s_pop][s_c] *= J_I_plus
-                                    else:
-                                        if t_pop == 'E' and s_pop == 'E':
-                                            W[t_area][t_layer][t_pop][t_c][s_area][s_layer][s_pop][s_c] *= J_E_minus
-                                        else:
-                                            W[t_area][t_layer][t_pop][t_c][s_area][s_layer][s_pop][s_c] *= J_I_minus
-    
-    te = time.time()
-    passed_time = round(te - ts, 3)
-    if nest.Rank() == 0:
-        print(f'setting of clustered weights (cluster_cc_connections is {cluster_cc_connections}) took {passed_time} s')
-    return W
