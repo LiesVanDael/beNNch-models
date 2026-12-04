@@ -111,7 +111,7 @@ sim_params_100 = {
 # Define list of different experiments to be carried out
 # =============================================================================
 
-def params(Q):
+def params(Q, connection_rule='fixed_total_number'):
     network_params = []
     cc_weights_factor = [2.]  # [2.5]  # [2.]  # [1.0]
     cc_weights_I_factor = [2.2]  # [2.1, 2.2]  # [2.1, 2.2, 2.3, 2.4]  # [2.5, 3.]
@@ -170,6 +170,7 @@ def params(Q):
                                         'cc_weights_factor': cc_scaling,
                                         'cc_weights_I_factor': cc_I_scaling,
                                         'Q': Q,
+                                        'connection_rule': connection_rule,
                                         'cc_J_E_plus': j_e_plus,
                                         'cc_R_J': rj,
                                         'g': g

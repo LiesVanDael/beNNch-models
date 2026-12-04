@@ -14,6 +14,8 @@ data_path = sys.argv[5]
 label = sys.argv[6]
 record_spikes = sys.argv[7].lower() in ("true", "1", "yes")
 Q = int(sys.argv[8])
+# Optional: connection rule for the clusters (see default_params.py)
+connection_rule = sys.argv[9] if len(sys.argv) > 9 else 'fixed_total_number'
 
 sim_params = {'num_processes': num_processes,
               'local_num_threads': local_num_threads,
@@ -27,7 +29,7 @@ if not record_spikes:
 
 os.makedirs(os.path.join(data_path, label), exist_ok=True)
 
-network_params = params(Q)
+network_params = params(Q, connection_rule)
 
 for net_params in network_params:
     # Downscale the network so that it can run on a laptop
