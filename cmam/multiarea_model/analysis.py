@@ -74,11 +74,9 @@ class Analysis():
         self.ana_hash = self.getHash()
 
         self.sim_folder = self.simulation.data_dir
-        self.ana_folder = self.simulation.data_dir
-        #self.ana_folder = os.path.join(
-        #        self.simulation.data_dir,
-        #        self.ana_hash
-        #        )
+        # Use a subfolder, so that analysis results can't overwrite or be
+        # confused with files of the network (e.g. rates.pkl)
+        self.ana_folder = os.path.join(self.simulation.data_dir, 'analysis')
         self.rec_folder = os.path.join(
                 self.simulation.data_dir,
                 'recordings'
@@ -247,8 +245,10 @@ class Analysis():
         -------
         rate : Series
         """
+        fn = os.path.join(self.ana_folder,
+                          'rates_{}.pkl'.format('_'.join(group)))
         try:
-            rate = pd.read_pickle(os.path.join(self.ana_folder, 'rates.pkl'))
+            rate = pd.read_pickle(fn)
         except FileNotFoundError:
             # Simulation time in seconds
             t_sim_sec = self.sim_dict['t_sim'] / 1000.
@@ -262,7 +262,7 @@ class Analysis():
             rate = spikes_tmp.apply(
                     lambda sts: sum([st.size for st in sts])
                     ).div(self.popGids['recorded_pop_size'].groupby(group).sum()) / t_sim_sec
-            rate.to_pickle(os.path.join(self.ana_folder, 'rates.pkl'))
+            rate.to_pickle(fn)
         return rate
 
     @timeit
@@ -720,7 +720,7 @@ class Analysis():
         over all areas.
         ----------
         """
-        if not hasattr(self, 'self.rate'):
+        if not hasattr(self, 'rate'):
             self.rate = self.meanFiringRate()
         extension = self.ana_dict['extension']
         fig = plt.figure(1)
@@ -766,10 +766,10 @@ class Analysis():
         mean : Pandas Dataframe
             Population-averaged correlation coefficients.
         """
+        fn = os.path.join(self.ana_folder,
+                          'cc_{}.pkl'.format('_'.join(group)))
         try:
-            cc = pd.read_pickle(os.path.join(
-                self.ana_folder, 'cc.pkl'
-            ))
+            cc = pd.read_pickle(fn)
         except FileNotFoundError:
             # Group spikes by level which we are interested in
             spikes_tmp = self.spikes.groupby(group).apply(lambda x: [z for y in x.values for z in y])
@@ -783,7 +783,7 @@ class Analysis():
             )
             cc = pd.Series(cc, index=spikes_tmp.index)
 
-            cc.to_pickle(os.path.join(self.ana_folder, 'cc.pkl'))
+            cc.to_pickle(fn)
         return cc
 
     def plotCorrCoff(self):
@@ -837,10 +837,10 @@ class Analysis():
         mean : Pandas Dataframe
             Population-averaged Lv.
         """
+        fn = os.path.join(self.ana_folder,
+                          'lv_{}.pkl'.format('_'.join(group)))
         try:
-            lv = pd.read_pickle(os.path.join(
-                self.ana_folder, 'lv.pkl'
-            ))
+            lv = pd.read_pickle(fn)
         except FileNotFoundError:
             # Question: divide by calculated lvs or all neurons?
             # Answer: in cv and lv divide by the number of neurons that have
@@ -852,7 +852,7 @@ class Analysis():
             spikes_tmp = self.spikes.groupby(group).apply(lambda x: [z for y in x.values for z in y])
             # Perform calculation
             lv = spikes_tmp.apply(LV, args=(t_ref, t_start, t_stop))
-            lv.to_pickle(os.path.join(self.ana_folder, 'lv.pkl'))
+            lv.to_pickle(fn)
         return lv
 
     # def compute_louvain(self):
@@ -959,10 +959,10 @@ class Analysis():
         mean : Pandas Dataframe
             Mean CV ISI value of the population
         """
+        fn = os.path.join(self.ana_folder,
+                          'cv_isi_{}.pkl'.format('_'.join(group)))
         try:
-            cv_isi = pd.read_pickle(os.path.join(
-                self.ana_folder, 'cv_isi.pkl'
-            ))
+            cv_isi = pd.read_pickle(fn)
         except FileNotFoundError:
             # Question: divide by calculated cv isis or all neurons?
             # Answer: in cv and lv divide by the number of neurons that have
@@ -973,7 +973,7 @@ class Analysis():
             spikes_tmp = self.spikes.groupby(group).apply(lambda x: [z for y in x.values for z in y])
             # Perform calculation
             cv_isi = spikes_tmp.apply(cvIsi, args=(t_start, t_stop))
-            cv_isi.to_pickle(os.path.join(self.ana_folder, 'cv_isi.pkl'))
+            cv_isi.to_pickle(fn)
         return cv_isi
 
     def plotPopCVIsi(self):
@@ -1789,6 +1789,17 @@ class Analysis():
         except FileNotFoundError:
             print('Loading SpikeTrains from gdf')
             spikes = self._readSpikesFromGDF()
+            # Drop spikes from the presimulation and shift the remaining spike
+            # times so that t=0 is the start of the actual simulation
+            t_presim = self.sim_dict['t_presim']
+
+            def remove_presim(sts):
+                out = np.empty(len(sts), dtype=object)
+                for i, st in enumerate(sts):
+                    out[i] = st[st > t_presim] - t_presim
+                return out
+
+            spikes = spikes.apply(remove_presim)
             # Save spikes to pickle for faster read access
             spikes.to_pickle(os.path.join(self.ana_folder, 'spikes.pkl'))
         return spikes
