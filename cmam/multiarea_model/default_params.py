@@ -253,6 +253,8 @@ Analysis parameters
 """
 
 ana_params = {}
+# The first 500 ms are already left out: the benchmark runs a presimulation
+# (t_presim) that _readSpikes() removes. So the analysis starts at t=0 here.
 
 ana_params['rate_histogram_binsize'] = 1.  # in ms
 ana_params['extension'] = 'png'
@@ -262,26 +264,26 @@ ana_params['chu2014_path'] = None
 ana_params['correlation_coefficient'] = {
     'subsample': 2000,
     'tbin': 1.,  # in ms
-    'tmin': 500.,  # in ms
-    'tmax': 1000.  # in ms
+    'tmin': 0.,  # in ms
+    'tmax': 500.  # in ms
 }
 
 ana_params['compute_louvain'] = {
-    'tmin': 500.  # in ms
+    'tmin': 0.  # in ms
 }
 
 ana_params['cv'] = {
-    't_start': 500.,  # in ms
+    't_start': 0.,  # in ms
     't_stop': None  # in ms
 }
 
 ana_params['lvr'] = {
-    't_start': 500.,  # in ms
+    't_start': 0.,  # in ms
     't_stop': None  # in ms
 }
 
 ana_params['plotAllFiringRatesSummary'] = {
-    't_start': 500.,  # in ms
+    't_start': 0.,  # in ms
     't_stop': None,  # in ms
     'num_col': 4
     }
@@ -291,11 +293,11 @@ ana_params['plotAllBOLDSignalSummary'] = {
     }
 
 ana_params['plotConnectivities'] = {
-    'tmin': 500.  # in ms
+    'tmin': 0.  # in ms
 }
 
 ana_params['plotBOLD'] = {
-    'tmin': 500.,  # in ms
+    'tmin': 0.,  # in ms
     'stepSize': 1.  # in ms
 }
 

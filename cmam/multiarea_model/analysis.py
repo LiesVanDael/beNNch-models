@@ -300,8 +300,8 @@ class Analysis():
                     ).div(self.popGids.groupby(group).sum()['recorded_pop_size'])
 
             rate_hist_areas = self.spikes.apply(list).groupby('area').agg(
-                    sum
-                    ).apply(np.array).apply(
+                    lambda x: sum(x, []))\
+            .apply(lambda x: np.array(x, dtype=object)).apply(
                         calc_rates,
                         args=(self.sim_dict, self.ana_dict)
                     ).div(self.popGids.groupby('area').agg(sum)['recorded_pop_size'])
@@ -731,7 +731,7 @@ class Analysis():
         multi_index = pd.MultiIndex.from_product([layer, pop_type])
         ind = [''.join(i) for i in multi_index.tolist()]
 
-        rates = pd.DataFrame(data=0, index=area, columns=ind)
+        rates = pd.DataFrame(data=0., index=area, columns=ind)
 
         for (a, l, p), r in self.rate.items():
             rates.loc[a, l+p] = r
@@ -741,9 +741,8 @@ class Analysis():
             palette="Set2",
         )
         col = ['blue', 'red']
-        for i in range(len(ind)):
-            mybox = ax.artists[i]
-            mybox.set_facecolor(col[i % 2])
+        for i, patch in enumerate(ax.patches):
+            patch.set_facecolor(col[i % 2])
         plt.xlabel('Rate (spikes/s)')
         plt.ylabel('Population')
         fig.savefig(os.path.join(
@@ -803,7 +802,7 @@ class Analysis():
         multi_index = pd.MultiIndex.from_product([layer, pop_type])
         ind = [''.join(i) for i in multi_index.tolist()]
 
-        pop_ccs = pd.DataFrame(data=0, index=area, columns=ind)
+        pop_ccs = pd.DataFrame(data=0., index=area, columns=ind)
 
         for (a, l, p), r in self.pop_cc.items():
             pop_ccs.loc[a, l+p] = r
@@ -925,7 +924,7 @@ class Analysis():
         multi_index = pd.MultiIndex.from_product([layer, pop_type])
         ind = [''.join(i) for i in multi_index.tolist()]
 
-        pop_lvs = pd.DataFrame(data=0, index=area, columns=ind)
+        pop_lvs = pd.DataFrame(data=0., index=area, columns=ind)
 
         for (a, l, p), r in self.pop_lv.items():
             pop_lvs.loc[a, l+p] = r
@@ -993,7 +992,7 @@ class Analysis():
         multi_index = pd.MultiIndex.from_product([layer, pop_type])
         ind = [''.join(i) for i in multi_index.tolist()]
 
-        pop_cv_isis = pd.DataFrame(data=0, index=area, columns=ind)
+        pop_cv_isis = pd.DataFrame(data=0., index=area, columns=ind)
 
         for (a, l, p), r in self.pop_cv_isi.items():
             pop_cv_isis.loc[a, l+p] = r
@@ -1366,7 +1365,7 @@ class Analysis():
         num_row = math.ceil(len(base_signal[:, 'bold']) / num_col)
 
         # Initialize the figure
-        plt.style.use('seaborn-darkgrid')
+        plt.style.use('seaborn-v0_8-darkgrid')
         fig, axes = plt.subplots(
                 num_row,
                 num_col,
@@ -1432,7 +1431,7 @@ class Analysis():
         binsize = self.ana_dict['rate_histogram_binsize']
         times = np.arange(0, t_sim, binsize) / 1000.
         # Initialize the figure
-        plt.style.use('seaborn-darkgrid')
+        plt.style.use('seaborn-v0_8-darkgrid')
         fig, axes = plt.subplots(
                 num_row,
                 num_col,
@@ -1524,7 +1523,7 @@ class Analysis():
         num_row = math.ceil(len(rate_hist.index.levels[0]) / num_col)
 
         # Initialize the figure
-        plt.style.use('seaborn-darkgrid')
+        plt.style.use('seaborn-v0_8-darkgrid')
 
         for same_y_axis in [False, True]:
             # Iterate over unique clusters
@@ -1612,7 +1611,7 @@ class Analysis():
         times = np.arange(t_start, t_stop, resolution) / 1000.  # To seconds
 
         # Initialize the figure
-        plt.style.use('seaborn-darkgrid')
+        plt.style.use('seaborn-v0_8-darkgrid')
 
         for same_y_axis in [False, True]:
             # Iterate over unique clusters
@@ -1721,7 +1720,7 @@ class Analysis():
         num_row = math.ceil(len(rate_hist_areas) / num_col)
 
         # Initialize the figure
-        plt.style.use('seaborn-darkgrid')
+        plt.style.use('seaborn-v0_8-darkgrid')
 
         for same_y_axis in [False, True]:
             fig, axes = plt.subplots(
@@ -2359,7 +2358,7 @@ class Analysis():
                 if int(id_to_channel[idx]) <= 112:
                     ind_mm.append(i)
 
-            exp_spikes = np.array(data_pvc5['times'])[ind_mm]
+            exp_spikes = np.array(data_pvc5['times'], dtype=object)[ind_mm]
         return exp_spikes
 
     def dump(self, base_folder):
@@ -2420,7 +2419,7 @@ def cvIsi(sts, t_start=None, t_stop=None):
         sts = [st[st <= t_stop] for st in sts]
     sts = [st for st in sts if len(st) > 1]
     if len(sts) > 0:
-        isi = np.array([np.diff(x, 1) for x in sts])
+        isi = np.array([np.diff(x, 1) for x in sts], dtype=object)
         cv = np.array([np.std(x) / np.mean(x) for x in isi])
         cv_isi = np.mean(cv)
         return cv_isi
@@ -2487,7 +2486,7 @@ def LV(sts, t_ref, t_start=None, t_stop=None):
         sts = [st[st <= t_stop] for st in sts]
     sts = [st for st in sts if len(st) > 2]
     if len(sts) > 0:
-        isi = np.array([np.diff(x, 1) for x in sts])
+        isi = np.array([np.diff(x, 1) for x in sts], dtype=object)
         lvr = np.array([calculate_lv(x, t_ref) for x in isi])
         lvr_isi = np.mean(lvr)
         return lvr_isi
