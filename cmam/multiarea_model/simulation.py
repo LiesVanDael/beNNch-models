@@ -475,7 +475,7 @@ class Simulation:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop in d1:
-                        for cluster in area.clusters:
+                        for cluster in area.subpopulations:
                             if self.network.params['USING_NEST_3']:
                                 first_id = area.gids[(layer, pop, cluster)][0].get()['global_id']
                                 last_id = area.gids[(layer, pop, cluster)][-1].get()['global_id']
@@ -496,7 +496,7 @@ class Simulation:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop in d1:
-                        for cluster in area.clusters:
+                        for cluster in area.subpopulations:
                             if (layer, pop) not in area.microstimulation_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -516,7 +516,7 @@ class Simulation:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop in d1:
-                        for cluster in area.clusters:
+                        for cluster in area.subpopulations:
                             if (layer, pop, cluster) not in area.cluster_stimulation_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -536,7 +536,7 @@ class Simulation:
             for area in self.areas:
                 for layer, d1 in self.network.N[area.name].items():
                     for pop in d1:
-                        for cluster in area.clusters:
+                        for cluster in area.subpopulations:
                             if (layer, pop, cluster) not in area.pulvinar_gid:
                                 continue
                             if self.network.params['USING_NEST_3']:
@@ -583,8 +583,14 @@ class Area:
         self.cluster_stimulation_params = self.network.params['cluster'][self.name]['cluster_stimulation_parameters']
         self.pulvinar_params = self.network.params['cluster'][self.name]['pulvinar_stimulation_parameters']
         self.cluster_params = self.network.params['cluster']
+        # Number of clusters of the model
         self.num_cluster = self.cluster_params[name]['Q']
-        self.clusters = [str(q) for q in range(self.num_cluster)]
+        # Number of NEST populations per population: with 'fixed_total_number'
+        # every cluster is a separate NEST population, with the NEST clustered
+        # rules the clustering is done inside NEST
+        connection_rule = self.network.params['connection_params']['connection_rule']
+        self.num_subpopulations = self.num_cluster if connection_rule == 'fixed_total_number' else 1
+        self.subpopulations = [str(q) for q in range(self.num_subpopulations)]
         
         self.neuron_numbers = self.network.N[name]
         self.synapses = network.synapses[self.name]
@@ -594,8 +600,8 @@ class Area:
         self.populations = []
         for t_layer, d1 in self.synapses.items():
             for t_pop in d1:
-                for t_cluster in self.clusters:
-                    self.populations.append((t_layer, t_pop, t_cluster))
+                for t_subpop in self.subpopulations:
+                    self.populations.append((t_layer, t_pop, t_subpop))
 
         self.K_per_target_area = self.network.K[self.name]   
 
@@ -635,7 +641,7 @@ class Area:
 
             # Store GIDCollection of each population
             self.gids[pop] = nest.Create(self.network.params['neuron_params']['neuron_model'],
-                              math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_cluster),
+                              math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_subpopulations),
                                          params={'I_e': I_e, 
                                                  'V_m': 
                                                  nest.random.normal(self.network.params['neuron_params']['V0_mean'],
@@ -684,7 +690,7 @@ class Area:
 
         if self.simulation.params['recording_dict']['record_vm']:
             for pop in self.populations:
-                nrec = int(self.simulation.params['recording_dict']['Nrec_vm_fraction'] * math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_cluster))
+                nrec = int(self.simulation.params['recording_dict']['Nrec_vm_fraction'] * math.ceil(self.neuron_numbers[pop[0]][pop[1]] / self.num_subpopulations))
                 if self.network.params['USING_NEST_3']:
                     nest.Connect(self.simulation.voltmeter,
                                  self.gids[pop][:nrec])
@@ -1051,6 +1057,13 @@ def connect(simulation,
     connection_params = network.params['connection_params']
     cluster_cc_connections = connection_params['cluster_cc_connections'] # cluster connections across areas
     mini_cluster = connection_params['mini_cluster']
+    connection_rule = connection_params['connection_rule']
+
+    if connection_rule != 'fixed_total_number':
+        assert not mini_cluster, 'mini_cluster is only supported with connection_rule fixed_total_number'
+        # The NEST rules split source and target into the same number of clusters
+        assert target_area.num_cluster == source_area.num_cluster, \
+            f'{connection_rule} requires the same number of clusters in {target_area.name} and {source_area.name}'
 
     w_scale = {}
     if target_area.name == source_area.name:
@@ -1067,13 +1080,15 @@ def connect(simulation,
             number_of_synapses = math.ceil(
                 network.synapses[target_area.name][layer_t][pop_t]
                                 [source_area.name][layer_s][pop_s] / 
-                                (cluster_params[target_area.name]['Q'] * cluster_params[source_area.name]['Q'])
+                                (target_area.num_subpopulations * source_area.num_subpopulations)
             )
 
             if number_of_synapses > 0:
-                conn_spec = {'rule': 'fixed_total_number',
+                conn_spec = {'rule': connection_rule,
                              'N': number_of_synapses}
-                
+                if connection_rule != 'fixed_total_number':
+                    conn_spec['num_clusters'] = target_area.num_cluster
+
                 if target_area == source_area:
                     if pop_s == 'E':
                         w_min = 0.
@@ -1092,26 +1107,31 @@ def connect(simulation,
 
                 # Mean synaptic weight
                 mean_weight = network.W[target_area.name][layer_t][pop_t][source_area.name][layer_s][pop_s]
-                
-                # Apply clustering strengths
                 # Standard deviation of weight
                 std_weight = network.W_sd[target_area.name][layer_t][pop_t][source_area.name][layer_s][pop_s]
 
-                if w_scale and not (mini_cluster and (c_t == '0' or c_s == '0')):
-                    pop_key = 'E' if (pop_t == 'E' and pop_s == 'E') else 'I'
-                    mean_weight *= w_scale[(pop_key, c_t == c_s)]
-
-                syn_spec = {
-                    'synapse_model': 'static_synapse',
-                    'weight': nest.math.redraw(
+                def weight(mean):
+                    return nest.math.redraw(
                         nest.random.normal(
-                            mean=mean_weight,
+                            mean=mean,
                             std=std_weight
                             ),
                         min=w_min,
                         max=w_max
-                        ),
-                    
+                        )
+
+                # Clustering strengths: index True = within cluster,
+                # False = between clusters
+                pop_key = 'E' if (pop_t == 'E' and pop_s == 'E') else 'I'
+
+                if connection_rule == 'fixed_total_number':
+                    # Apply clustering strength of this cluster pair
+                    if w_scale and not (mini_cluster and (c_t == '0' or c_s == '0')):
+                        mean_weight *= w_scale[(pop_key, c_t == c_s)]
+
+                syn_spec = {
+                    'synapse_model': 'static_synapse',
+                    'weight': weight(mean_weight),
                     'delay': nest.math.redraw(
                         nest.random.normal(
                             mean=mean_delay,
@@ -1119,7 +1139,15 @@ def connect(simulation,
                             ),
                         min=0.5*simulation.params['dt'],
                         max=np.inf)}
-               
+
+                if connection_rule != 'fixed_total_number':
+                    # The NEST rules expect two synapse specifications:
+                    # index 0 = within cluster, index 1 = between clusters
+                    w_plus = mean_weight * w_scale[(pop_key, True)] if w_scale else mean_weight
+                    w_minus = mean_weight * w_scale[(pop_key, False)] if w_scale else mean_weight
+                    syn_spec = nest.CollocatedSynapses({**syn_spec, 'weight': weight(w_plus)},
+                                                       {**syn_spec, 'weight': weight(w_minus)})
+
                 connect.call_counter += 1
                 connect.synapse_counter += number_of_synapses
                 if network.params['USING_NEST_3']:

@@ -240,6 +240,14 @@ connection_params = {
 
     # Number of clusters for cc connections
     'Q': 1,
+    # Connection rule used to create the clustered connectivity:
+    # - 'fixed_total_number': each cluster is a separate NEST population and
+    #   every cluster pair is connected with its own nest.Connect call
+    # - 'clustered_fixed_total_number', 'mod_clustered_fixed_total_number',
+    #   'alt_clustered_fixed_total_number', 'clustered_approx_total_number':
+    #   one NEST population per population, the clustering is done inside NEST
+    #   (requires a NEST version that provides these rules)
+    'connection_rule': 'fixed_total_number',
     # J_E_plus for cc connections
     'cc_J_E_plus': 1.,
     # R_j for cc connections
